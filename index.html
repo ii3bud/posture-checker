@@ -221,7 +221,20 @@
                         <span id="badgeDistance" class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-800 text-slate-400">بانتظار البدء</span>
                     </div>
                     <p id="valueDistance" class="text-base font-extrabold text-white">—</p>
-                    <p class="text-[11px] text-slate-500 mt-1">يقيس تغيّر العرض الظاهري للأكتاف أمام الكاميرا</p>
+                    <p class="text-[11px] text-slate-500 mt-1">مسافة مرنة تسمح بالاقتراب المريح من اللابتوب</p>
+                </div>
+            </div>
+
+            <!-- Live Geometric Telemetry Bar (Great for Professor Demo) -->
+            <div class="bg-slate-900/70 border border-slate-800/90 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+                <div class="flex items-center gap-2 text-slate-300 font-bold">
+                    <span class="w-2 h-2 rounded-full bg-indigo-400"></span>
+                    <span>القياسات الهندسية اللحظية (Telemetry):</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-4 font-mono text-slate-400" dir="ltr">
+                    <span>Neck Ratio: <strong id="telNeck" class="text-emerald-400">--</strong></span>
+                    <span>Tilt: <strong id="telTilt" class="text-emerald-400">--</strong></span>
+                    <span>Proximity: <strong id="telProx" class="text-emerald-400">--</strong></span>
                 </div>
             </div>
         </section>
@@ -287,13 +300,33 @@
                     </div>
                 </div>
 
+                <!-- Screen Safety Distance Presets -->
+                <div>
+                    <div class="flex items-center justify-between mb-2">
+                        <span class="text-xs font-bold text-slate-300">مسافة الأمان من الشاشة</span>
+                        <span id="distancePresetTag" class="text-[11px] font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded-md">مريح - قريب (1.55x)</span>
+                    </div>
+                    <div class="grid grid-cols-3 gap-1.5" id="distancePresetGroup">
+                        <button type="button" data-ratio="1.55" data-label="مريح - قريب (1.55x)" class="dist-preset-btn py-2 px-2 rounded-xl text-[11px] font-bold border border-emerald-500/60 bg-emerald-500/20 text-emerald-200 transition cursor-pointer">
+                            مريح - قريب
+                        </button>
+                        <button type="button" data-ratio="1.35" data-label="متوسط (1.35x)" class="dist-preset-btn py-2 px-2 rounded-xl text-[11px] font-bold border border-slate-700 bg-slate-950/60 text-slate-400 hover:text-white transition cursor-pointer">
+                            متوسط
+                        </button>
+                        <button type="button" data-ratio="1.20" data-label="صارم (1.20x)" class="dist-preset-btn py-2 px-2 rounded-xl text-[11px] font-bold border border-slate-700 bg-slate-950/60 text-slate-400 hover:text-white transition cursor-pointer">
+                            صارم
+                        </button>
+                    </div>
+                    <p class="text-[11px] text-slate-500 mt-1.5">يتيح وضع "مريح - قريب" الاقتراب حتى نصف المسافة دون تنبيهات مزعجة</p>
+                </div>
+
                 <!-- Alert Delay Slider -->
                 <div>
                     <div class="flex items-center justify-between mb-1.5">
                         <label for="delaySlider" class="text-xs font-bold text-slate-300">مهلة التأكد قبل التنبيه</label>
-                        <span id="delayLabel" class="text-xs font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded-md">3 ثوانٍ</span>
+                        <span id="delayLabel" class="text-xs font-bold text-emerald-300 bg-emerald-500/15 px-2 py-0.5 rounded-md">2 ثانيتان</span>
                     </div>
-                    <input id="delaySlider" type="range" min="1" max="10" value="3" class="w-full accent-emerald-500 cursor-pointer">
+                    <input id="delaySlider" type="range" min="1" max="10" value="2" class="w-full accent-emerald-500 cursor-pointer">
                     <p class="text-[11px] text-slate-500 mt-1">تمنع التنبيهات الخاطئة عند الالتفات السريع</p>
                 </div>
 
@@ -385,6 +418,11 @@
         const badgeDistance = document.getElementById('badgeDistance');
         const valueDistance = document.getElementById('valueDistance');
 
+        // Telemetry elements
+        const telNeck = document.getElementById('telNeck');
+        const telTilt = document.getElementById('telTilt');
+        const telProx = document.getElementById('telProx');
+
         // Stats
         const statDuration = document.getElementById('statDuration');
         const statAlerts = document.getElementById('statAlerts');
@@ -394,6 +432,8 @@
         // Controls & Toggles
         const sensitivitySlider = document.getElementById('sensitivitySlider');
         const sensitivityLabel = document.getElementById('sensitivityLabel');
+        const distancePresetTag = document.getElementById('distancePresetTag');
+        const distancePresetBtns = document.querySelectorAll('.dist-preset-btn');
         const delaySlider = document.getElementById('delaySlider');
         const delayLabel = document.getElementById('delayLabel');
         const soundToggle = document.getElementById('soundToggle');
@@ -420,6 +460,9 @@
 
         // Latest detected landmarks for calibration
         let latestMetrics = null;
+
+        // Relaxed screen proximity ratio (1.55x allows sitting ~half the distance comfortably)
+        let maxProximityRatio = 1.55;
 
         // Baseline posture (sensible defaults before manual calibration)
         let baseline = {
@@ -520,23 +563,7 @@
             }
         }
 
-        function sendDesktopNotification(reasonText) {
-            if (!notifToggle.checked) return;
-            if (!('Notification' in window)) return;
-            if (Notification.permission === 'granted') {
-                try {
-                    new Notification('تنبيه: عدّل جلستك!', {
-                        body: `تم رصد وضعية غير صحيحة: ${reasonText}`,
-                        tag: 'posture-checker-alert',
-                        renotify: true
-                    });
-                } catch (err) {
-                    console.warn('Notification display error:', err);
-                }
-            }
-        }
-
-        function triggerPostureAlert(reasonText) {
+        function triggerBackgroundAlert(reasonText) {
             alertCount++;
             statAlerts.textContent = alertCount;
             playAlertSound();
@@ -558,14 +585,14 @@
             return {
                 neckDropTolerance: 0.16 * factor,     // Relative drop in headHeightRatio
                 shoulderTiltMax: 0.085 * factor,      // Max |leftY - rightY| / shoulderWidth
-                distanceIncreaseMax: 0.18 * factor    // Max % increase in shoulderWidth
+                proximityMaxRatio: maxProximityRatio  // Relaxed ratio (default 1.55x)
             };
         }
 
         // ==========================================
         // 4. MediaPipe Pose Setup & Processing
         // ==========================================
-        function initMediaPipePose() {
+        function initMediaPipe() {
             if (pose) return;
             pose = new Pose({
                 locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose/${file}`
@@ -580,6 +607,51 @@
             });
 
             pose.onResults(onPoseResults);
+        }
+
+        // Pure geometric analysis function (great for explaining algorithm logic)
+        function analyzePostureGeometry(lm) {
+            // Key landmarks: Nose (0), Left Ear (7), Right Ear (8), Left Shoulder (11), Right Shoulder (12)
+            const nose = lm[0];
+            const leftEar = lm[7];
+            const rightEar = lm[8];
+            const leftShoulder = lm[11];
+            const rightShoulder = lm[12];
+
+            const shoulderMidX = (leftShoulder.x + rightShoulder.x) / 2;
+            const shoulderMidY = (leftShoulder.y + rightShoulder.y) / 2;
+            const shoulderWidth = Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y);
+
+            // Average head Y using nose and ears (if visible) for higher stability
+            let headY = nose.y;
+            if ((leftEar.visibility || 0) > 0.4 && (rightEar.visibility || 0) > 0.4) {
+                const earMidY = (leftEar.y + rightEar.y) / 2;
+                headY = (nose.y * 0.6) + (earMidY * 0.4);
+            }
+
+            const headHeightRatio = (shoulderMidY - headY) / shoulderWidth;
+            const shoulderTiltRatio = Math.abs(leftShoulder.y - rightShoulder.y) / shoulderWidth;
+            const tiltDegrees = Math.round(Math.atan2(Math.abs(leftShoulder.y - rightShoulder.y), Math.abs(leftShoulder.x - rightShoulder.x)) * (180 / Math.PI));
+            const proximityRatio = shoulderWidth / Math.max(baseline.shoulderWidth, 0.08);
+
+            const thresholds = getThresholds();
+            const neckDrop = (baseline.headHeightRatio - headHeightRatio) / Math.max(baseline.headHeightRatio, 0.1);
+            const isNeckBad = neckDrop > thresholds.neckDropTolerance;
+            const isShoulderBad = Math.abs(shoulderTiltRatio - baseline.shoulderTiltRatio) > thresholds.shoulderTiltMax;
+            const isTooClose = proximityRatio > thresholds.proximityMaxRatio;
+
+            return {
+                points: { nose, leftEar, rightEar, leftShoulder, rightShoulder, shoulderMidX, shoulderMidY },
+                metrics: { headHeightRatio, shoulderTiltRatio, shoulderWidth, proximityRatio },
+                evaluation: {
+                    isNeckBad,
+                    isShoulderBad,
+                    isTooClose,
+                    tiltDegrees,
+                    neckDrop,
+                    proximityRatio
+                }
+            };
         }
 
         // Called every time MediaPipe finishes analyzing a frame
@@ -615,10 +687,7 @@
                 return;
             }
 
-            // Key landmarks: Nose (0), Left Ear (7), Right Ear (8), Left Shoulder (11), Right Shoulder (12)
             const nose = lm[0];
-            const leftEar = lm[7];
-            const rightEar = lm[8];
             const leftShoulder = lm[11];
             const rightShoulder = lm[12];
 
@@ -628,41 +697,14 @@
                 return;
             }
 
-            // 3. Geometric Posture Calculations
-            const shoulderMidX = (leftShoulder.x + rightShoulder.x) / 2;
-            const shoulderMidY = (leftShoulder.y + rightShoulder.y) / 2;
-            const shoulderWidth = Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y);
-
-            if (shoulderWidth < 0.05) return; // Avoid division by near-zero
-
-            // Average head Y using nose and ears (if visible) for higher stability
-            let headY = nose.y;
-            if ((leftEar.visibility || 0) > 0.4 && (rightEar.visibility || 0) > 0.4) {
-                const earMidY = (leftEar.y + rightEar.y) / 2;
-                headY = (nose.y * 0.6) + (earMidY * 0.4);
-            }
-
-            const headHeightRatio = (shoulderMidY - headY) / shoulderWidth;
-            const shoulderTiltRatio = Math.abs(leftShoulder.y - rightShoulder.y) / shoulderWidth;
-            const tiltDegrees = Math.round(Math.atan2(Math.abs(leftShoulder.y - rightShoulder.y), Math.abs(leftShoulder.x - rightShoulder.x)) * (180 / Math.PI));
+            // 3. Run Geometric Posture Analysis
+            const analysis = analyzePostureGeometry(lm);
+            if (analysis.metrics.shoulderWidth < 0.05) return;
 
             // Save latest metrics so calibration button can snapshot them
-            latestMetrics = {
-                headHeightRatio,
-                shoulderTiltRatio,
-                shoulderWidth
-            };
+            latestMetrics = analysis.metrics;
 
-            // 4. Evaluate Posture against Baseline & Thresholds
-            const thresholds = getThresholds();
-
-            const neckDrop = (baseline.headHeightRatio - headHeightRatio) / Math.max(baseline.headHeightRatio, 0.1);
-            const isNeckBad = neckDrop > thresholds.neckDropTolerance;
-
-            const isShoulderBad = Math.abs(shoulderTiltRatio - baseline.shoulderTiltRatio) > thresholds.shoulderTiltMax;
-
-            const distanceRatioIncrease = (shoulderWidth - baseline.shoulderWidth) / Math.max(baseline.shoulderWidth, 0.1);
-            const isTooClose = distanceRatioIncrease > thresholds.distanceIncreaseMax;
+            const { isNeckBad, isShoulderBad, isTooClose, tiltDegrees, neckDrop, proximityRatio } = analysis.evaluation;
 
             const issues = [];
             if (isNeckBad) issues.push('انحناء الرأس والرقبة');
@@ -672,7 +714,7 @@
             const isGood = issues.length === 0;
             currentPostureIsGood = isGood;
 
-            // 5. Update Metric Cards & Live Status UI
+            // 4. Update Metric Cards, Telemetry & Live Status UI
             updateMetricsUI({
                 isGood,
                 issues,
@@ -681,10 +723,11 @@
                 isTooClose,
                 tiltDegrees,
                 neckDrop,
-                distanceRatioIncrease
+                proximityRatio,
+                headHeightRatio: analysis.metrics.headHeightRatio
             });
 
-            // 6. Handle Alert Delay & Cooldown
+            // 5. Handle Alert Delay & Cooldown
             const requiredDelayMs = parseInt(delaySlider.value, 10) * 1000;
             const now = Date.now();
 
@@ -702,7 +745,7 @@
                     badPostureTimerBadge.classList.add('hidden');
                     if (now - lastAlertTimestamp >= ALERT_COOLDOWN_MS) {
                         lastAlertTimestamp = now;
-                        triggerPostureAlert(issues.join(' + '));
+                        triggerBackgroundAlert(issues.join(' + '));
                     }
                 }
             } else {
@@ -710,67 +753,71 @@
                 badPostureTimerBadge.classList.add('hidden');
             }
 
-            // 7. Draw Posture Guidelines on Mirrored Canvas
+            // 6. Draw Posture Guidelines on Mirrored Canvas
             if (!bgModeToggle.checked) {
-                drawPostureOverlay(w, h, { nose, leftEar, rightEar, leftShoulder, rightShoulder, shoulderMidX, shoulderMidY }, isGood, isNeckBad, isShoulderBad);
+                drawSkeletonOverlay(w, h, analysis.points, isGood, isNeckBad, isShoulderBad);
             }
         }
 
         // Draw clean mirrored posture lines (Green = Good, Red = Bad)
-        function drawPostureOverlay(w, h, pts, isGood, isNeckBad, isShoulderBad) {
+        function drawSkeletonOverlay(w, h, pts, isGood, isNeckBad, isShoulderBad) {
             // Convert normalized coordinates to mirrored canvas coordinates
             const mx = (x) => (1 - x) * w;
             const my = (y) => y * h;
+        function updateMetricsUI({ isGood, issues, isNeckBad, isShoulderBad, isTooClose, tiltDegrees, neckDrop, proximityRatio, headHeightRatio }) {
+            liveStatusBadge.classList.remove('hidden');
 
-            const lSh = { x: mx(pts.leftShoulder.x), y: my(pts.leftShoulder.y) };
-            const rSh = { x: mx(pts.rightShoulder.x), y: my(pts.rightShoulder.y) };
-            const midSh = { x: mx(pts.shoulderMidX), y: my(pts.shoulderMidY) };
-            const nosePt = { x: mx(pts.nose.x), y: my(pts.nose.y) };
-            const lEar = { x: mx(pts.leftEar.x), y: my(pts.leftEar.y) };
-            const rEar = { x: mx(pts.rightEar.x), y: my(pts.rightEar.y) };
-
-            const green = '#10b981';
-            const red = '#ef4444';
-            const mainColor = isGood ? green : red;
-
-            ctx.save();
-            ctx.lineCap = 'round';
-
-            // Horizontal reference dashed line for level shoulders
-            ctx.beginPath();
-            ctx.setLineDash([6, 6]);
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
-            ctx.lineWidth = 2;
-            ctx.moveTo(Math.min(lSh.x, rSh.x) - 25, midSh.y);
-            ctx.lineTo(Math.max(lSh.x, rSh.x) + 25, midSh.y);
-            ctx.stroke();
-            ctx.setLineDash([]);
-
-            // Shoulder line
-            ctx.beginPath();
-            ctx.strokeStyle = isShoulderBad ? red : green;
-            ctx.lineWidth = 5;
-            ctx.moveTo(lSh.x, lSh.y);
-            ctx.lineTo(rSh.x, rSh.y);
-            ctx.stroke();
-
-            // Neck / spine alignment line (Mid-shoulder to Nose)
-            ctx.beginPath();
-            ctx.strokeStyle = isNeckBad ? red : green;
-            ctx.lineWidth = 4;
-            ctx.moveTo(midSh.x, midSh.y);
-            ctx.lineTo(nosePt.x, nosePt.y);
-            ctx.stroke();
-
-            // Subtle ear-to-ear head level line
-            if ((pts.leftEar.visibility || 0) > 0.45 && (pts.rightEar.visibility || 0) > 0.45) {
-                ctx.beginPath();
-                ctx.strokeStyle = isNeckBad ? 'rgba(239, 68, 68, 0.7)' : 'rgba(16, 185, 129, 0.7)';
-                ctx.lineWidth = 2.5;
-                ctx.moveTo(lEar.x, lEar.y);
-                ctx.lineTo(rEar.x, rEar.y);
-                ctx.stroke();
+            if (isGood) {
+                cameraCard.classList.add('glow-green');
+                cameraCard.classList.remove('glow-red');
+                liveStatusBadge.className = 'absolute top-4 right-4 z-20 px-4 py-2 rounded-xl backdrop-blur-md border font-bold text-sm flex items-center gap-2 shadow-lg bg-emerald-950/85 border-emerald-500/60 text-emerald-300';
+                liveStatusDot.className = 'w-3 h-3 rounded-full bg-emerald-400';
+                liveStatusText.textContent = 'جلسة صحيحة';
+                reasonBanner.classList.add('hidden');
+            } else {
+                cameraCard.classList.add('glow-red');
+                cameraCard.classList.remove('glow-green');
+                liveStatusBadge.className = 'absolute top-4 right-4 z-20 px-4 py-2 rounded-xl backdrop-blur-md border font-bold text-sm flex items-center gap-2 shadow-lg bg-rose-950/90 border-rose-500/70 text-rose-200';
+                liveStatusDot.className = 'w-3 h-3 rounded-full bg-rose-500 animate-ping';
+                liveStatusText.textContent = 'تنبيه: عدّل جلستك';
+                reasonBanner.textContent = `السبب: ${issues.join(' • ')}`;
+                reasonBanner.classList.remove('hidden');
             }
+
+            // Update Neck Card
+            setCardState(
+                cardNeck, badgeNeck, valueNeck,
+                !isNeckBad,
+                isNeckBad ? 'منحني للأسفل' : 'مستقيم',
+                isNeckBad ? `انخفاض ${Math.max(1, Math.round(neckDrop * 100))}%` : 'ممتاز'
+            );
+
+            // Update Shoulders Card
+            setCardState(
+                cardShoulders, badgeShoulders, valueShoulders,
+                !isShoulderBad,
+                isShoulderBad ? 'مائلة' : 'متوازنة',
+                `زاوية الميلان: ${tiltDegrees}°`
+            );
+
+            // Update Distance Card (with relaxed 1.55x scale)
+            setCardState(
+                cardDistance, badgeDistance, valueDistance,
+                !isTooClose,
+                isTooClose ? 'قريب جداً' : 'مسافة آمنة',
+                isTooClose ? `نسبة القرب ${proximityRatio.toFixed(2)}x` : `مريحة (${proximityRatio.toFixed(2)}x)`
+            );
+
+            // Update Live Telemetry Readout
+            telNeck.textContent = headHeightRatio.toFixed(2);
+            telNeck.className = isNeckBad ? 'text-rose-400' : 'text-emerald-400';
+
+            telTilt.textContent = `${tiltDegrees}°`;
+            telTilt.className = isShoulderBad ? 'text-rose-400' : 'text-emerald-400';
+
+            telProx.textContent = `${proximityRatio.toFixed(2)}x / ${maxProximityRatio.toFixed(2)}x`;
+            telProx.className = isTooClose ? 'text-rose-400' : 'text-emerald-400';
+        }
 
             // Draw glowing landmark dots
             const drawPoint = (pt, color, radius = 7) => {
@@ -912,7 +959,7 @@
         // ==========================================
         // 6. Start / Stop / Calibrate Controls
         // ==========================================
-        async function startMonitoring() {
+        async function startCamera() {
             if (isRunning) return;
 
             // Request desktop notification permission on user gesture
@@ -933,7 +980,7 @@
                 await webcamVideo.play();
 
                 // Initialize MediaPipe Pose
-                initMediaPipePose();
+                initMediaPipe();
 
                 isRunning = true;
                 loadingOverlay.classList.add('hidden');
@@ -1034,20 +1081,21 @@
         // ==========================================
         // 7. Event Listeners
         // ==========================================
-        startBtn.addEventListener('click', startMonitoring);
+        startBtn.addEventListener('click', startCamera);
         stopBtn.addEventListener('click', stopMonitoring);
         calibrateBtn.addEventListener('click', calibrateBaseline);
 
-        resetStatsBtn.addEventListener('click', () => {
-            sessionSeconds = 0;
-            goodPostureTicks = 0;
-            totalPostureTicks = 0;
-            alertCount = 0;
-            statDuration.textContent = '00:00';
-            statAlerts.textContent = '0';
-            statGoodPercent.textContent = '100%';
-            statGoodBar.style.width = '100%';
-            showMessage('تم تصفير إحصائيات الجلسة.', 'info');
+        // Screen Distance Preset Buttons
+        distancePresetBtns.forEach(btn => {
+            btn.addEventListener('click', () => {
+                maxProximityRatio = parseFloat(btn.dataset.ratio);
+                distancePresetTag.textContent = btn.dataset.label;
+
+                distancePresetBtns.forEach(b => {
+                    b.className = 'dist-preset-btn py-2 px-2 rounded-xl text-[11px] font-bold border border-slate-700 bg-slate-950/60 text-slate-400 hover:text-white transition cursor-pointer';
+                });
+                btn.className = 'dist-preset-btn py-2 px-2 rounded-xl text-[11px] font-bold border border-emerald-500/60 bg-emerald-500/20 text-emerald-200 transition cursor-pointer';
+            });
         });
 
         sensitivitySlider.addEventListener('input', () => {
